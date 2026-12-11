@@ -2,10 +2,12 @@
 @page "/congregation/{Slug}/contact"
 @layout CongregationLayout
 @using CACI_Life.Core.Domain.Congregations
+@using CACI_Life.Features.Communication.Services
 @using CACI_Life.Features.Congregations.Commands
 @inject ICongregationService CongregationService
 @inject TenantContext TenantContext
 @inject SubmitInquiryCommand Command
+@inject IContactSpamGuard SpamGuard
 @inject NavigationManager Navigation
 
 <CongregationSeoHead Title="Connect With Us"
@@ -59,6 +61,7 @@
                 <ValidationSummary class="validation-summary mb-4" />
 
                 <input type="hidden" name="Model.SourceScreen" value="@Model.SourceScreen" />
+                <input type="hidden" name="Model.FormLoadedUtcTicks" value="@Model.FormLoadedUtcTicks" />
 
             <div class="grid gap-5">
                 <div class="field">
@@ -102,11 +105,20 @@
                     </InputSelect>
                 </div>
 
-                @* Honeypot: hidden from people, filled by bots *@
-                <div style="position:absolute;left:-10000px" aria-hidden="true">
-                    <label for="hp-site">Leave this empty</label>
-                    <input type="text" id="hp-site" name="Model.Website" tabindex="-1" autocomplete="off" />
+                @* Stealth off-screen anti-spam fields *@
+                <div style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;opacity:0;" aria-hidden="true">
+                    <label for="cong_fax">Fax Number</label>
+                    <input type="text" id="cong_fax" name="Model.CompanyFax" tabindex="-1" autocomplete="off" />
+                    <label for="cong_mid">Middle Initial</label>
+                    <input type="text" id="cong_mid" name="Model.MiddleInitial" tabindex="-1" autocomplete="off" />
                 </div>
+
+                @if (!string.IsNullOrEmpty(_rateLimitMessage))
+                {
+                    <div class="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
+                        @_rateLimitMessage
+                    </div>
+                }
 
                 <button type="submit" class="btn-primary mt-2 justify-center py-3.5">
                     @(_isStudyRequest ? "Send Bible Study Request" : "Submit Connect Request")
@@ -128,10 +140,15 @@
     private CongregationProfile _profile = new();
     private bool _isStudyRequest;
     private string? _studyTitle;
+    private string? _rateLimitMessage;
 
     protected override async Task OnParametersSetAsync()
     {
         Model ??= new();
+        if (Model.FormLoadedUtcTicks == 0)
+        {
+            Model.FormLoadedUtcTicks = DateTime.UtcNow.Ticks;
+        }
         if (!string.IsNullOrWhiteSpace(Slug))
         {
             TenantContext.SetSlug(Slug);
@@ -161,10 +178,25 @@
     private async Task SubmitAsync()
     {
         if (Model is null) return;
+        _rateLimitMessage = null;
 
-        // Honeypot check
-        if (!string.IsNullOrWhiteSpace(Model.Website))
+        var spamResult = SpamGuard.Evaluate(new SpamCheckRequest(
+            FullName: Model.FullName,
+            Email: Model.Email,
+            MessageBody: Model.SpiritualBackground,
+            HoneypotPrimary: Model.CompanyFax,
+            HoneypotSecondary: Model.MiddleInitial,
+            FormLoadedUtcTicks: Model.FormLoadedUtcTicks,
+            FormName: $"CongregationConnect:{_profile.UrlSlug}"));
+
+        if (spamResult.IsBlocked)
         {
+            if (spamResult.IsRateLimited)
+            {
+                _rateLimitMessage = spamResult.Reason;
+                return;
+            }
+
             Navigation.NavigateTo($"/congregation/{_profile.UrlSlug}/connect/confirmed");
             return;
         }

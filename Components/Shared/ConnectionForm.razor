@@ -2,6 +2,7 @@
 @using Microsoft.Extensions.Logging
 @using CACI_Life.Features.Communication.Services
 @inject ICommunicationService CommunicationService
+@inject IContactSpamGuard SpamGuard
 @inject ILogger<ConnectionForm> _logger
 
 <div class="connection-container">
@@ -96,13 +97,15 @@
                     </div>
                 }
 
-                <!-- Honeypot fields to catch spam bots (hidden from humans, filled by bots) -->
-                <div style="display: none !important;" aria-hidden="true">
-                    <label for="honeypot_website">Website URL (leave blank)</label>
-                    <InputText id="honeypot_website" @bind-Value="Model.Website" autocomplete="off" tabindex="-1" />
-                    
-                    <label for="honeypot_phone">Phone (leave blank)</label>
-                    <InputText id="honeypot_phone" @bind-Value="Model.Phone" autocomplete="off" tabindex="-1" />
+                <input type="hidden" name="Model.FormLoadedUtcTicks" value="@Model.FormLoadedUtcTicks" />
+
+                <!-- Stealth off-screen fields (not display:none and neutral names) -->
+                <div style="position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; opacity: 0;" aria-hidden="true">
+                    <label for="company_fax">Fax Number</label>
+                    <InputText id="company_fax" @bind-Value="Model.CompanyFax" autocomplete="off" tabindex="-1" />
+
+                    <label for="middle_initial">Middle Initial</label>
+                    <InputText id="middle_initial" @bind-Value="Model.MiddleInitial" autocomplete="off" tabindex="-1" />
                 </div>
 
                 @if (isSending)
@@ -114,7 +117,11 @@
                     <button type="submit" class="btn btn-primary btn-block">@SubmitButtonText</button>
                 }
                 
-                @if (sendFailed)
+                @if (!string.IsNullOrEmpty(rateLimitMessage))
+                {
+                    <p class="text-danger mt-2">@rateLimitMessage</p>
+                }
+                else if (sendFailed)
                 {
                     <p class="text-danger mt-2">There was a problem sending your message. Please try again later.</p>
                 }
@@ -186,6 +193,7 @@
     private bool submitted = false;
     private bool isSending = false;
     private bool sendFailed = false;
+    private string? rateLimitMessage;
 
     private string SubmitButtonText => FormType == "BibleStudy" ? "Submit Request" : "Send Message";
 
@@ -218,28 +226,43 @@
         {
             Model.Interest = DefaultInterest;
         }
+
+        if (Model.FormLoadedUtcTicks == 0)
+        {
+            Model.FormLoadedUtcTicks = DateTime.UtcNow.Ticks;
+        }
     }
 
     private async Task HandleValidSubmit()
     {
         isSending = true;
         sendFailed = false;
+        rateLimitMessage = null;
 
         try
         {
-            // Spam Protection: Block honeypot submissions
-            if (!string.IsNullOrEmpty(Model.Website) || !string.IsNullOrEmpty(Model.Phone))
-            {
-                _logger.LogWarning($"Spam submission blocked via honeypot. Website: {Model.Website}, Phone: {Model.Phone}");
-                // Fake a successful submission to trick the bot
-                submitted = true;
-                return;
-            }
+            var messageBody = FormType == "BibleStudy"
+                ? $"{Model.Interest} {Model.AboutYou}"
+                : $"{Model.Subject} {Model.Message}";
 
-            // Spam Protection: Block specific known spammer name
-            if (!string.IsNullOrEmpty(Model.Name) && Model.Name.Equals("RobertTronS", StringComparison.OrdinalIgnoreCase))
+            var spamResult = SpamGuard.Evaluate(new SpamCheckRequest(
+                FullName: Model.Name,
+                Email: Model.Email,
+                MessageBody: messageBody,
+                HoneypotPrimary: Model.CompanyFax,
+                HoneypotSecondary: Model.MiddleInitial,
+                FormLoadedUtcTicks: Model.FormLoadedUtcTicks,
+                FormName: FormType == "BibleStudy" ? "BibleStudyForm" : "ContactForm"));
+
+            if (spamResult.IsBlocked)
             {
-                _logger.LogInformation($"Spam submission blocked for name: {Model.Name}");
+                if (spamResult.IsRateLimited)
+                {
+                    rateLimitMessage = spamResult.Reason;
+                    return;
+                }
+
+                // Quietly fake success so bots don't retry or adapt
                 submitted = true;
                 return;
             }
@@ -262,8 +285,10 @@
                 {
                     Name = Model.Name ?? string.Empty,
                     Email = Model.Email ?? string.Empty,
+                    Subject = Model.Subject,
                     RequestType = Model.RequestType,
-                    Message = Model.Message ?? string.Empty
+                    Message = Model.Message ?? string.Empty,
+                    SourceScreen = string.IsNullOrWhiteSpace(Model.Source) ? "CACI.Life /contact" : Model.Source
                 });
             }
 
@@ -299,8 +324,9 @@
         public string? OtherInterest { get; set; }
         public string? Source { get; set; }
 
-        // Honeypot fields to trap spam bots
-        public string? Website { get; set; }
-        public string? Phone { get; set; }
+        // Anti-spam stealth fields & timing token
+        public string? CompanyFax { get; set; }
+        public string? MiddleInitial { get; set; }
+        public long FormLoadedUtcTicks { get; set; }
     }
 }

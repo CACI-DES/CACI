@@ -1,7 +1,10 @@
+#nullable enable
 using System;
+using System.Data;
 using System.Threading.Tasks;
+using Dapper;
 using Microsoft.Extensions.Logging;
-using CACI_Life.Features.Email;
+using CACI_Life.Core.Domain.Congregations;
 
 namespace CACI_Life.Features.Communication.Services;
 
@@ -9,8 +12,10 @@ public class ContactSubmission
 {
     public string Name { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
+    public string? Subject { get; set; }
     public string RequestType { get; set; } = string.Empty;
     public string Message { get; set; } = string.Empty;
+    public string? SourceScreen { get; set; }
 }
 
 public class BibleStudySubmission
@@ -31,12 +36,14 @@ public interface ICommunicationService
 
 public class CommunicationService : ICommunicationService
 {
-    private readonly IEmailService _emailService;
+    private readonly IDbConnectionFactory _connectionFactory;
     private readonly ILogger<CommunicationService> _logger;
 
-    public CommunicationService(IEmailService emailService, ILogger<CommunicationService> logger)
+    public CommunicationService(
+        IDbConnectionFactory connectionFactory,
+        ILogger<CommunicationService> logger)
     {
-        _emailService = emailService;
+        _connectionFactory = connectionFactory;
         _logger = logger;
     }
 
@@ -44,21 +51,19 @@ public class CommunicationService : ICommunicationService
     {
         try
         {
-            var subject = $"New Contact Request: {request.RequestType}";
-            var details = $@"
-                <p><strong>Name:</strong> {request.Name}</p>
-                <p><strong>Email:</strong> <a href='mailto:{request.Email}'>{request.Email}</a></p>
-                <p><strong>Type:</strong> {request.RequestType}</p>
-                <p><strong>Message:</strong></p>
-                <blockquote style='border-left: 3px solid #174477; padding-left: 10px; color: #555;'>
-                    {(request.Message ?? "").Replace("\n", "<br>")}
-                </blockquote>";
+            var bodySummary = string.IsNullOrWhiteSpace(request.Subject)
+                ? $"[{request.RequestType}] {request.Message}"
+                : $"[{request.RequestType}] Subject: {request.Subject}\n\n{request.Message}";
 
-            var adminBody = EmailTemplates.GetAdminNotificationBody(subject, details);
-            await _emailService.SendEmailAsync("Contact@caci.life", subject, adminBody);
-
-            var confirmBody = EmailTemplates.GetUserConfirmationBody(request.Name, request.RequestType);
-            await _emailService.SendEmailAsync(request.Email, "We received your message - CACI", confirmBody);
+            await InsertUnassignedInquiryAsync(
+                fullName: request.Name,
+                email: request.Email,
+                phone: string.Empty,
+                city: string.Empty,
+                state: string.Empty,
+                background: bodySummary.Trim(),
+                preferredContact: "Email",
+                sourceScreen: string.IsNullOrWhiteSpace(request.SourceScreen) ? "CACI.Life /contact" : request.SourceScreen);
         }
         catch (Exception ex)
         {
@@ -71,28 +76,71 @@ public class CommunicationService : ICommunicationService
     {
         try
         {
-            var subject = $"New Bible Study Request: {request.Interest ?? "General"}";
-            var details = $@"
-                <p><strong>Name:</strong> {request.Name}</p>
-                <p><strong>Email:</strong> <a href='mailto:{request.Email}'>{request.Email}</a></p>
-                <p><strong>Location:</strong> {request.CityState}</p>
-                <p><strong>Source / Funnel:</strong> {request.Source ?? "Direct"}</p>
-                <p><strong>Interest:</strong> {request.Interest}</p>
-                <p><strong>About / Questions:</strong></p>
-                <blockquote style='border-left: 3px solid #174477; padding-left: 10px; color: #555;'>
-                    {(request.AboutYou ?? "").Replace("\n", "<br>")}
-                </blockquote>";
+            var (city, state) = ParseCityState(request.CityState);
+            var background = $"[Bible Study Request] Interest: {request.Interest ?? "General"}\n\n{request.AboutYou ?? string.Empty}".Trim();
+            var sourceScreen = string.IsNullOrWhiteSpace(request.Source)
+                ? "CACI.Life /request-bible-study"
+                : $"CACI.Life /request-bible-study ({request.Source})";
 
-            var adminBody = EmailTemplates.GetAdminNotificationBody("New Bible Study / Small Group Request", details);
-            await _emailService.SendEmailAsync("Contact@caci.life", subject, adminBody);
-
-            var confirmBody = EmailTemplates.GetUserConfirmationBody(request.Name, $"Bible Study: {request.Interest}");
-            await _emailService.SendEmailAsync(request.Email, "We received your Bible study request - CACI", confirmBody);
+            await InsertUnassignedInquiryAsync(
+                fullName: request.Name,
+                email: request.Email,
+                phone: string.Empty,
+                city: city,
+                state: state,
+                background: background,
+                preferredContact: "Email",
+                sourceScreen: sourceScreen);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error processing Bible study submission for {Email}", request.Email);
             throw;
         }
+    }
+
+    private async Task InsertUnassignedInquiryAsync(
+        string fullName,
+        string email,
+        string phone,
+        string city,
+        string state,
+        string background,
+        string preferredContact,
+        string? sourceScreen)
+    {
+        await using var connection = await _connectionFactory.CreateOpenConnectionAsync();
+
+        var parameters = new DynamicParameters();
+        parameters.Add("@FullName", fullName.Trim(), DbType.String, size: 150);
+        parameters.Add("@Email", email.Trim(), DbType.String, size: 250);
+        parameters.Add("@Phone", phone.Trim(), DbType.String, size: 50);
+        parameters.Add("@City", city.Trim(), DbType.String, size: 100);
+        parameters.Add("@State", state.Trim(), DbType.String, size: 50);
+        parameters.Add("@SpiritualBackground", background, DbType.String, size: -1);
+        parameters.Add("@PreferredContact", preferredContact, DbType.String, size: 50);
+        parameters.Add("@SourceScreen", string.IsNullOrWhiteSpace(sourceScreen) ? null : sourceScreen.Trim(), DbType.String, size: 250);
+        parameters.Add("@ChurchId", null, DbType.Int32);
+        parameters.Add("@NewId", dbType: DbType.Int32, direction: ParameterDirection.Output);
+
+        await connection.ExecuteAsync(
+            "[CACI].[usp_InsertFellowshipInquiry]",
+            parameters,
+            commandType: CommandType.StoredProcedure);
+
+        var newId = parameters.Get<int>("@NewId");
+        _logger.LogInformation("Unassigned contact inquiry {InquiryId} stored in [CACI].[FellowshipInquiries] from {Source}.",
+            newId, sourceScreen ?? "CACI.Life");
+    }
+
+    private static (string City, string State) ParseCityState(string? cityState)
+    {
+        if (string.IsNullOrWhiteSpace(cityState))
+            return (string.Empty, string.Empty);
+
+        var parts = cityState.Split(',', 2, StringSplitOptions.TrimEntries);
+        return parts.Length == 2
+            ? (parts[0], parts[1])
+            : (parts[0], string.Empty);
     }
 }

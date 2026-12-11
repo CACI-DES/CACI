@@ -58,7 +58,7 @@ public static class StudyDetailLoader
         {
             await using var connection = await connectionFactory.CreateOpenConnectionAsync(cancellationToken);
             var command = new CommandDefinition(
-                "Church.usp_GetStudyBySlug",
+                "CACI.usp_GetStudyBySlug",
                 new { Slug = slug },
                 commandType: CommandType.StoredProcedure,
                 cancellationToken: cancellationToken);
@@ -89,7 +89,7 @@ public sealed class GetStudiesQueries(
             var profile = await congregationService.GetCurrentAsync(cancellationToken);
             await using var connection = await connectionFactory.CreateOpenConnectionAsync(cancellationToken);
             var command = new CommandDefinition(
-                "Church.usp_GetCongregationStudiesList",
+                "CACI.usp_GetCongregationStudiesList",
                 new { CongregationId = profile.Id, Category = category },
                 commandType: CommandType.StoredProcedure,
                 cancellationToken: cancellationToken);

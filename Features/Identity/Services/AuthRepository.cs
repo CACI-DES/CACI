@@ -138,10 +138,11 @@ public class AuthRepository : IAuthRepository
     private static async Task<AuthResponse> BuildApprovedAuthResponseAsync(IDbConnection connection, dynamic user)
     {
         int? userChurchId = null;
+        string? fullName = null;
         try
         {
-            var meta = await connection.QueryFirstOrDefaultAsync<(bool? IsApproved, int? ChurchId)>(
-                "SELECT IsApproved, ChurchId FROM CACI.AspNetUsers WHERE Id = @Id",
+            var meta = await connection.QueryFirstOrDefaultAsync<(bool? IsApproved, int? ChurchId, string? FullName)>(
+                "SELECT IsApproved, ChurchId, FullName FROM CACI.AspNetUsers WHERE Id = @Id",
                 new { Id = (string)user.UserId }
             );
 
@@ -154,6 +155,7 @@ public class AuthRepository : IAuthRepository
                 };
             }
             userChurchId = meta.ChurchId;
+            fullName = meta.FullName;
         }
         catch
         {
@@ -170,6 +172,7 @@ public class AuthRepository : IAuthRepository
             Succeeded = true,
             UserId = user.UserId?.ToString(),
             Email = user.Email,
+            FullName = fullName,
             ChurchId = userChurchId,
             Roles = roles
         };

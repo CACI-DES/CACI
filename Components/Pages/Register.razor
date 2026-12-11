@@ -21,7 +21,7 @@
             <h1 class="text-3xl font-heading font-bold italic text-white tracking-wide">Request CACI Account</h1>
             <div class="h-1 w-20 bg-amber-400 mx-auto mt-2 rounded-full"></div>
             <p class="text-xs sm:text-sm text-blue-200 mt-3 max-w-md mx-auto">
-                Members, ministers, and fellowship leaders can request account access to CACI Life online services.
+                Members, students, ministers, and fellowship leaders can request one CACI account for CACI Life and the Study Portal.
             </p>
         </div>
 
@@ -53,7 +53,7 @@
                 </div>
 
                 <div class="pt-4 flex flex-col sm:flex-row gap-3 justify-center">
-                    <a href="/login" class="px-6 py-3.5 bg-amber-500 hover:bg-amber-400 text-[#001F5C] font-bold uppercase tracking-wider rounded-xl transition duration-150 text-xs text-center shadow-lg">
+                    <a href="@LoginUrl" class="px-6 py-3.5 bg-amber-500 hover:bg-amber-400 text-[#001F5C] font-bold uppercase tracking-wider rounded-xl transition duration-150 text-xs text-center shadow-lg">
                         Go to Sign In
                     </a>
                     <a href="/" class="px-6 py-3.5 bg-white/10 hover:bg-white/20 text-white font-semibold uppercase tracking-wider rounded-xl transition duration-150 text-xs text-center border border-white/10">
@@ -163,7 +163,7 @@
             <!-- Bottom Navigation -->
             <div class="mt-8 pt-6 border-t border-white/10 text-center text-xs text-blue-200">
                 <span>Already have an approved account?</span>
-                <a href="/login" class="text-amber-400 hover:text-amber-300 font-bold ml-1.5 underline decoration-amber-400/50 underline-offset-4 transition">
+                <a href="@LoginUrl" class="text-amber-400 hover:text-amber-300 font-bold ml-1.5 underline decoration-amber-400/50 underline-offset-4 transition">
                     Sign In here
                 </a>
             </div>
@@ -182,6 +182,13 @@
 </style>
 
 @code {
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+
+    private string LoginUrl => string.IsNullOrWhiteSpace(ReturnUrl) || ReturnUrl == "/"
+        ? "/login"
+        : $"/login?returnUrl={Uri.EscapeDataString(ReturnUrl)}";
+
     private RequestAccessModel _model = new();
     private string _confirmPassword = string.Empty;
     private string? _errorMessage;

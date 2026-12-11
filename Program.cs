@@ -76,6 +76,7 @@ builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection("Emai
 // Vertical Slice Architecture Services (Internal, Dapper + Stored Procedures)
 builder.Services.AddScoped<IAuthRepository, AuthRepository>();
 builder.Services.AddScoped<IEmailService, EmailService>();
+builder.Services.AddSingleton<IContactSpamGuard, ContactSpamGuard>();
 builder.Services.AddScoped<ICommunicationService, CommunicationService>();
 builder.Services.AddScoped<IVolunteerSurveyRepository, VolunteerSurveyRepository>();
 builder.Services.AddScoped<ISpiritualGiftsRepository, SpiritualGiftsRepository>();
@@ -201,7 +202,7 @@ app.MapPost("/login-handler", async (
             var principal = BuildAuthPrincipal(authResult, email);
             await context.SignInAsync(IdentityConstants.ApplicationScheme, principal);
 
-            return Results.Redirect(NormalizeLocalReturnUrl(returnUrl));
+            return Results.Redirect(NormalizeReturnUrl(returnUrl, app.Environment.IsDevelopment()));
         }
         else
         {
@@ -219,7 +220,7 @@ app.MapGet("/api/auth/google", (HttpContext context, IConfiguration configuratio
 {
     var clientId = configuration["Authentication:Google:ClientId"];
     var clientSecret = configuration["Authentication:Google:ClientSecret"];
-    var returnUrl = NormalizeLocalReturnUrl(context.Request.Query["returnUrl"].ToString());
+    var returnUrl = NormalizeReturnUrl(context.Request.Query["returnUrl"].ToString(), app.Environment.IsDevelopment());
 
     if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
     {
@@ -237,7 +238,7 @@ app.MapGet("/api/auth/google-callback", async (
     HttpContext context,
     IAuthRepository authRepo) =>
 {
-    var returnUrl = NormalizeLocalReturnUrl(context.Request.Query["returnUrl"].ToString());
+    var returnUrl = NormalizeReturnUrl(context.Request.Query["returnUrl"].ToString(), app.Environment.IsDevelopment());
     var externalAuth = await context.AuthenticateAsync("GoogleExternal");
     if (!externalAuth.Succeeded || externalAuth.Principal is null)
     {
@@ -266,10 +267,13 @@ app.MapGet("/api/auth/google-callback", async (
 
 static ClaimsPrincipal BuildAuthPrincipal(AuthResponse authResult, string fallbackEmail)
 {
+    var email = authResult.Email ?? fallbackEmail;
+    var displayName = !string.IsNullOrWhiteSpace(authResult.FullName) ? authResult.FullName : email;
     var claims = new List<Claim>
     {
-        new Claim(ClaimTypes.Name, authResult.Email ?? fallbackEmail),
-        new Claim(ClaimTypes.NameIdentifier, authResult.UserId ?? Guid.NewGuid().ToString())
+        new Claim(ClaimTypes.Name, email),
+        new Claim(ClaimTypes.NameIdentifier, authResult.UserId ?? Guid.NewGuid().ToString()),
+        new Claim("display_name", displayName)
     };
 
     foreach (var role in authResult.Roles)
@@ -286,18 +290,40 @@ static ClaimsPrincipal BuildAuthPrincipal(AuthResponse authResult, string fallba
     return new ClaimsPrincipal(identity);
 }
 
-static string NormalizeLocalReturnUrl(string? returnUrl)
+static string NormalizeReturnUrl(string? returnUrl, bool isDevelopment)
 {
     if (string.IsNullOrWhiteSpace(returnUrl))
     {
         return "/";
     }
 
-    return Uri.IsWellFormedUriString(returnUrl, UriKind.Relative)
-           && returnUrl.StartsWith('/')
-           && !returnUrl.StartsWith("//")
-        ? returnUrl
-        : "/";
+    if (Uri.IsWellFormedUriString(returnUrl, UriKind.Relative)
+        && returnUrl.StartsWith('/')
+        && !returnUrl.StartsWith("//"))
+    {
+        return returnUrl;
+    }
+
+    if (Uri.TryCreate(returnUrl, UriKind.Absolute, out var absoluteUri))
+    {
+        var isTrustedCaciHost =
+            absoluteUri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
+            (absoluteUri.Host.Equals("caci.life", StringComparison.OrdinalIgnoreCase) ||
+             absoluteUri.Host.EndsWith(".caci.life", StringComparison.OrdinalIgnoreCase));
+
+        var isTrustedLocalDev =
+            isDevelopment &&
+            (absoluteUri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
+             absoluteUri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) &&
+            absoluteUri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase);
+
+        if (isTrustedCaciHost || isTrustedLocalDev)
+        {
+            return absoluteUri.AbsoluteUri;
+        }
+    }
+
+    return "/";
 }
 
 app.MapPost("/Account/Logout", async (HttpContext context) =>
