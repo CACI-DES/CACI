@@ -306,10 +306,21 @@ static string NormalizeReturnUrl(string? returnUrl, bool isDevelopment)
 
     if (Uri.TryCreate(returnUrl, UriKind.Absolute, out var absoluteUri))
     {
-        var isTrustedCaciHost =
-            absoluteUri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
+        var isCaciHost =
+            (absoluteUri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+             absoluteUri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)) &&
             (absoluteUri.Host.Equals("caci.life", StringComparison.OrdinalIgnoreCase) ||
              absoluteUri.Host.EndsWith(".caci.life", StringComparison.OrdinalIgnoreCase));
+
+        if (isCaciHost)
+        {
+            var builder = new UriBuilder(absoluteUri)
+            {
+                Scheme = Uri.UriSchemeHttps,
+                Port = -1
+            };
+            return builder.Uri.AbsoluteUri;
+        }
 
         var isTrustedLocalDev =
             isDevelopment &&
@@ -317,7 +328,7 @@ static string NormalizeReturnUrl(string? returnUrl, bool isDevelopment)
              absoluteUri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) &&
             absoluteUri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase);
 
-        if (isTrustedCaciHost || isTrustedLocalDev)
+        if (isTrustedLocalDev)
         {
             return absoluteUri.AbsoluteUri;
         }
