@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.Google;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Identity;
 using System.Security.Claims;
@@ -32,11 +34,25 @@ builder.Services.AddRazorComponents()
 // Cascading authentication state allows us to use AuthorizeView and check ClaimsPrincipal
 builder.Services.AddCascadingAuthenticationState();
 
-// Shared Data Protection for Single Sign-On across caci.life, study.caci.life, and admin.caci.life
-var keysPath = ResolveDataProtectionKeysPath(builder);
-builder.Services.AddDataProtection()
-    .PersistKeysToFileSystem(new DirectoryInfo(keysPath))
-    .SetApplicationName("CACI_Shared_Ecosystem");
+// Shared SQL-backed Data Protection key ring for Single Sign-On across caci.life and study.caci.life
+var dpConnectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+if (!string.IsNullOrWhiteSpace(dpConnectionString))
+{
+    builder.Services.AddDataProtection()
+        .SetApplicationName("CACI_Shared_Ecosystem");
+    builder.Services.AddSingleton<IConfigureOptions<KeyManagementOptions>>(_ =>
+        new ConfigureOptions<KeyManagementOptions>(options =>
+        {
+            options.XmlRepository = new SqlDataProtectionXmlRepository(dpConnectionString);
+        }));
+}
+else
+{
+    var keysPath = ResolveDataProtectionKeysPath(builder);
+    builder.Services.AddDataProtection()
+        .PersistKeysToFileSystem(new DirectoryInfo(keysPath))
+        .SetApplicationName("CACI_Shared_Ecosystem");
+}
 
 // Add Cookie authentication (CACI_Shared_Auth) + optional Google OAuth 2.0
 var authBuilder = builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
