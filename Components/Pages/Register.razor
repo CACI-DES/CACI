@@ -95,6 +95,30 @@
 
             <!-- Registration Form -->
             <EditForm Model="@_model" OnValidSubmit="HandleSubmit" class="space-y-4 text-left">
+
+                <!-- What are you signing up for? -->
+                <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-blue-200 mb-2">
+                        What are you signing up for? <span class="text-amber-400">*</span>
+                    </label>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        @foreach (var opt in _accessOptions)
+                        {
+                            var isSelected = _model.RequestedAccess.Contains(opt.Key);
+                            <button type="button"
+                                    @onclick="() => ToggleAccessOption(opt.Key)"
+                                    class="text-left p-3 rounded-xl border transition duration-150 @(isSelected ? "bg-amber-500/20 border-amber-400 text-white" : "bg-white/5 border-white/10 text-blue-100 hover:bg-white/10")">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="text-xs font-bold">@opt.Label</span>
+                                    <span class="inline-flex h-4 w-4 items-center justify-center rounded border @(isSelected ? "bg-amber-400 border-amber-400 text-[#001F5C]" : "border-white/30") text-[10px] font-bold">
+                                        @(isSelected ? "✓" : "")
+                                    </span>
+                                </div>
+                                <p class="text-[11px] text-blue-200/80 mt-0.5 leading-snug">@opt.Description</p>
+                            </button>
+                        }
+                    </div>
+                </div>
                 
                 <!-- Full Name -->
                 <div>
@@ -216,10 +240,54 @@
     private string? _errorMessage;
     private bool _isSubmitting = false;
     private bool _isSuccess = false;
+    private bool _defaultsApplied;
+
+    private static readonly (string Key, string Label, string Description)[] _accessOptions =
+    [
+        ("Study Student", "Bible Study — Student", "Access guided CACI Study Portal courses & notes"),
+        ("Study Instructor", "Bible Study — Instructor", "Full unlocked teaching access to all study lessons"),
+        ("Member", "CACI Member Portal", "General CACI Life member access & fellowship resources"),
+        ("Minister", "Minister Portal", "Ordained/licensed minister portal, dues & credentials")
+    ];
+
+    protected override void OnParametersSet()
+    {
+        if (!_defaultsApplied)
+        {
+            _defaultsApplied = true;
+            if (!string.IsNullOrWhiteSpace(ReturnUrl) &&
+                ReturnUrl.Contains("study.caci.life", StringComparison.OrdinalIgnoreCase))
+            {
+                _model.RequestedAccess.Add("Study Student");
+            }
+            else
+            {
+                _model.RequestedAccess.Add("Member");
+            }
+        }
+    }
+
+    private void ToggleAccessOption(string key)
+    {
+        if (_model.RequestedAccess.Contains(key))
+        {
+            _model.RequestedAccess.Remove(key);
+        }
+        else
+        {
+            _model.RequestedAccess.Add(key);
+        }
+    }
 
     private async Task HandleSubmit()
     {
         _errorMessage = null;
+
+        if (_model.RequestedAccess.Count == 0)
+        {
+            _errorMessage = "Please select at least one option under 'What are you signing up for?'.";
+            return;
+        }
 
         if (string.IsNullOrWhiteSpace(_model.FullName))
         {

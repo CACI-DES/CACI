@@ -29,6 +29,7 @@ public class RequestAccessModel
     public string? PhoneNumber { get; set; }
     public string? Congregation { get; set; }
     public string? Notes { get; set; }
+    public List<string> RequestedAccess { get; set; } = new();
 }
 
 public class RequestAccessResult

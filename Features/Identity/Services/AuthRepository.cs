@@ -235,6 +235,14 @@ public class AuthRepository : IAuthRepository
             var userId = Guid.NewGuid().ToString();
             var passwordHash = _passwordHasher.HashPassword(new object(), model.Password);
 
+            var requestedSummary = model.RequestedAccess is { Count: > 0 }
+                ? $"[Requested: {string.Join(", ", model.RequestedAccess)}]"
+                : null;
+            var userNotes = model.Notes?.Trim();
+            var combinedNotes = !string.IsNullOrWhiteSpace(requestedSummary) && !string.IsNullOrWhiteSpace(userNotes)
+                ? $"{requestedSummary} {userNotes}"
+                : (requestedSummary ?? userNotes);
+
             var newUser = new
             {
                 Id = userId,
@@ -253,7 +261,7 @@ public class AuthRepository : IAuthRepository
                 AccessFailedCount = 0,
                 FullName = model.FullName.Trim(),
                 Congregation = model.Congregation?.Trim(),
-                Notes = model.Notes?.Trim(),
+                Notes = combinedNotes,
                 IsApproved = false
             };
 
@@ -300,6 +308,7 @@ public class AuthRepository : IAuthRepository
                                 <tr><td style='padding: 6px; font-weight: bold;'>Email:</td><td style='padding: 6px;'><a href='mailto:{emailClean}'>{emailClean}</a></td></tr>
                                 <tr><td style='padding: 6px; font-weight: bold;'>Phone:</td><td style='padding: 6px;'>{(string.IsNullOrWhiteSpace(model.PhoneNumber) ? "Not provided" : model.PhoneNumber)}</td></tr>
                                 <tr><td style='padding: 6px; font-weight: bold;'>Congregation:</td><td style='padding: 6px;'>{(string.IsNullOrWhiteSpace(model.Congregation) ? "Not provided" : model.Congregation)}</td></tr>
+                                <tr><td style='padding: 6px; font-weight: bold;'>Signing Up For:</td><td style='padding: 6px;'>{(model.RequestedAccess is { Count: > 0 } ? string.Join(", ", model.RequestedAccess) : "General / Member")}</td></tr>
                                 <tr><td style='padding: 6px; font-weight: bold;'>Notes:</td><td style='padding: 6px;'>{(string.IsNullOrWhiteSpace(model.Notes) ? "None" : model.Notes)}</td></tr>
                             </table>
                             <p style='margin-top: 20px; font-size: 13px; color: #64748b;'>
