@@ -90,6 +90,7 @@ builder.Services.AddSingleton<IPasswordHasher<object>, PasswordHasher<object>>()
 builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection("EmailSettings"));
 
 // Vertical Slice Architecture Services (Internal, Dapper + Stored Procedures)
+builder.Services.AddCaciGoogleWorkspaceAuth(builder.Configuration);
 builder.Services.AddScoped<IAuthRepository, AuthRepository>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddSingleton<IContactSpamGuard, ContactSpamGuard>();
@@ -252,7 +253,9 @@ app.MapGet("/api/auth/google", (HttpContext context, IConfiguration configuratio
 
 app.MapGet("/api/auth/google-callback", async (
     HttpContext context,
-    IAuthRepository authRepo) =>
+    IAuthRepository authRepo,
+    CACI.Auth.Shared.IGoogleWorkspaceDirectoryService workspaceService,
+    Microsoft.Extensions.Options.IOptionsMonitor<CACI.Auth.Shared.GoogleWorkspaceAuthOptions> workspaceOptions) =>
 {
     var returnUrl = NormalizeReturnUrl(context.Request.Query["returnUrl"].ToString(), app.Environment.IsDevelopment());
     var externalAuth = await context.AuthenticateAsync("GoogleExternal");
@@ -262,6 +265,7 @@ app.MapGet("/api/auth/google-callback", async (
     }
 
     var email = externalAuth.Principal.FindFirstValue(ClaimTypes.Email);
+    var displayName = externalAuth.Principal.FindFirstValue(ClaimTypes.Name);
     await context.SignOutAsync("GoogleExternal");
 
     if (string.IsNullOrWhiteSpace(email))
@@ -269,7 +273,35 @@ app.MapGet("/api/auth/google-callback", async (
         return Results.Redirect($"/login?error={Uri.EscapeDataString("Your Google account did not provide an email address.")}&returnUrl={Uri.EscapeDataString(returnUrl)}");
     }
 
-    var authResult = await authRepo.ValidateExternalUserByEmailAsync(email);
+    CACI_Life.Features.Identity.Models.AuthResponse authResult;
+    if (workspaceService.IsConfigured)
+    {
+        var wsResult = await workspaceService.GetUserDirectoryInfoAsync(email);
+        if (wsResult.Success)
+        {
+            var managedRoles = workspaceOptions.CurrentValue.GroupRoleMap.Values
+                .SelectMany(r => r)
+                .Where(r => !string.IsNullOrWhiteSpace(r))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            authResult = await authRepo.SyncWorkspaceUserAsync(
+                wsResult.Email,
+                wsResult.FullName ?? displayName,
+                wsResult.MappedRoles,
+                managedRoles,
+                wsResult.IsSuspended);
+        }
+        else
+        {
+            authResult = await authRepo.ValidateExternalUserByEmailAsync(email);
+        }
+    }
+    else
+    {
+        authResult = await authRepo.ValidateExternalUserByEmailAsync(email);
+    }
+
     if (!authResult.Succeeded)
     {
         var err = authResult.ErrorMessage ?? "No approved CACI account matches that Google email.";

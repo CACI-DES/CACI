@@ -16,6 +16,12 @@ public interface IAuthRepository
 {
     Task<AuthResponse> ValidateUserAsync(string email, string password);
     Task<AuthResponse> ValidateExternalUserByEmailAsync(string email);
+    Task<AuthResponse> SyncWorkspaceUserAsync(
+        string email,
+        string? fullName,
+        IReadOnlyCollection<string> mappedRoles,
+        IReadOnlyCollection<string> managedRoles,
+        bool isSuspended);
     Task<MinistryProfileDto?> GetProfileByEmailAsync(string email);
     Task<RequestAccessResult> RequestAccessAsync(RequestAccessModel model);
 }
@@ -133,6 +139,147 @@ public class AuthRepository : IAuthRepository
         {
             return new AuthResponse { Succeeded = false, ErrorMessage = $"Authentication error: {ex.Message}" };
         }
+    }
+
+    public async Task<AuthResponse> SyncWorkspaceUserAsync(
+        string email,
+        string? fullName,
+        IReadOnlyCollection<string> mappedRoles,
+        IReadOnlyCollection<string> managedRoles,
+        bool isSuspended)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            return new AuthResponse { Succeeded = false, ErrorMessage = "No email address returned from Google." };
+        }
+
+        var normalizedEmail = email.Trim();
+        var upperEmail = normalizedEmail.ToUpperInvariant();
+
+        try
+        {
+            using var connection = CreateConnection();
+            var existingUserId = await connection.QueryFirstOrDefaultAsync<string?>(
+                "SELECT Id FROM CACI.AspNetUsers WHERE NormalizedEmail = @NormalizedEmail OR Email = @Email",
+                new { NormalizedEmail = upperEmail, Email = normalizedEmail });
+
+            if (isSuspended)
+            {
+                if (!string.IsNullOrEmpty(existingUserId))
+                {
+                    await connection.ExecuteAsync(
+                        "UPDATE CACI.AspNetUsers SET IsApproved = 0 WHERE Id = @Id",
+                        new { Id = existingUserId });
+                }
+
+                return new AuthResponse
+                {
+                    Succeeded = false,
+                    ErrorMessage = "Your Google Workspace account is suspended."
+                };
+            }
+
+            if (mappedRoles.Count == 0)
+            {
+                if (!string.IsNullOrEmpty(existingUserId) && managedRoles.Count > 0)
+                {
+                    await RemoveManagedRolesAsync(connection, existingUserId, managedRoles, Array.Empty<string>());
+                }
+
+                return await ValidateExternalUserByEmailAsync(normalizedEmail);
+            }
+
+            if (string.IsNullOrEmpty(existingUserId))
+            {
+                existingUserId = Guid.NewGuid().ToString();
+                await connection.ExecuteAsync(@"
+                    INSERT INTO CACI.AspNetUsers (
+                        Id, UserName, NormalizedUserName, Email, NormalizedEmail,
+                        EmailConfirmed, SecurityStamp, ConcurrencyStamp,
+                        PhoneNumberConfirmed, TwoFactorEnabled, LockoutEnabled, AccessFailedCount,
+                        IsApproved, FullName
+                    )
+                    VALUES (
+                        @Id, @Email, @NormalizedEmail, @Email, @NormalizedEmail,
+                        1, @Stamp, @Concurrency,
+                        0, 0, 1, 0,
+                        1, @FullName
+                    )",
+                    new
+                    {
+                        Id = existingUserId,
+                        Email = normalizedEmail,
+                        NormalizedEmail = upperEmail,
+                        Stamp = Guid.NewGuid().ToString(),
+                        Concurrency = Guid.NewGuid().ToString(),
+                        FullName = string.IsNullOrWhiteSpace(fullName) ? normalizedEmail : fullName.Trim()
+                    });
+            }
+            else
+            {
+                await connection.ExecuteAsync(@"
+                    UPDATE CACI.AspNetUsers
+                    SET IsApproved = 1,
+                        EmailConfirmed = 1,
+                        FullName = CASE WHEN NULLIF(LTRIM(RTRIM(ISNULL(FullName, ''))), '') IS NULL THEN @FullName ELSE FullName END
+                    WHERE Id = @Id",
+                    new
+                    {
+                        Id = existingUserId,
+                        FullName = string.IsNullOrWhiteSpace(fullName) ? normalizedEmail : fullName.Trim()
+                    });
+            }
+
+            foreach (var roleName in mappedRoles)
+            {
+                var normRole = roleName.Trim().ToUpperInvariant();
+                var roleId = await connection.QueryFirstOrDefaultAsync<string?>(
+                    "SELECT Id FROM CACI.AspNetRoles WHERE NormalizedName = @NormName",
+                    new { NormName = normRole });
+
+                if (string.IsNullOrEmpty(roleId))
+                {
+                    roleId = Guid.NewGuid().ToString();
+                    await connection.ExecuteAsync(
+                        "INSERT INTO CACI.AspNetRoles (Id, Name, NormalizedName, ConcurrencyStamp) VALUES (@Id, @Name, @NormName, @Stamp)",
+                        new { Id = roleId, Name = roleName.Trim(), NormName = normRole, Stamp = Guid.NewGuid().ToString() });
+                }
+
+                await connection.ExecuteAsync(@"
+                    IF NOT EXISTS (SELECT 1 FROM CACI.AspNetUserRoles WHERE UserId = @UserId AND RoleId = @RoleId)
+                        INSERT INTO CACI.AspNetUserRoles (UserId, RoleId) VALUES (@UserId, @RoleId)",
+                    new { UserId = existingUserId, RoleId = roleId });
+            }
+
+            if (managedRoles.Count > 0)
+            {
+                await RemoveManagedRolesAsync(connection, existingUserId, managedRoles, mappedRoles);
+            }
+
+            return await ValidateExternalUserByEmailAsync(normalizedEmail);
+        }
+        catch (Exception ex)
+        {
+            return new AuthResponse { Succeeded = false, ErrorMessage = $"Workspace sync error: {ex.Message}" };
+        }
+    }
+
+    private static async Task RemoveManagedRolesAsync(
+        IDbConnection connection,
+        string userId,
+        IReadOnlyCollection<string> managedRoles,
+        IReadOnlyCollection<string> desiredRoles)
+    {
+        var desiredSet = new HashSet<string>(desiredRoles, StringComparer.OrdinalIgnoreCase);
+        var toRemove = managedRoles.Where(r => !desiredSet.Contains(r)).Select(r => r.ToUpperInvariant()).ToList();
+        if (toRemove.Count == 0) return;
+
+        await connection.ExecuteAsync(@"
+            DELETE ur
+            FROM CACI.AspNetUserRoles ur
+            INNER JOIN CACI.AspNetRoles r ON ur.RoleId = r.Id
+            WHERE ur.UserId = @UserId AND r.NormalizedName IN @NormNames",
+            new { UserId = userId, NormNames = toRemove });
     }
 
     private static async Task<AuthResponse> BuildApprovedAuthResponseAsync(IDbConnection connection, dynamic user)
