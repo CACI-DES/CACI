@@ -20,20 +20,19 @@
         <div class="calendar-container">
             <div class="google-calendar-header">
                 <h2>CACI Community Calendar</h2>
-                <a href="https://calendar.google.com/calendar/embed?src=c_3eab6dfa926464d4fbd097be71f7474f10da71ed771c9b2f3d290f18f7362ba1%40group.calendar.google.com&ctz=America%2FChicago&wkst=1" 
+                <a href="@CalendarAppUrl" 
                    target="_blank" 
+                   rel="noopener"
                    class="btn btn-outline-primary btn-sm">
                     <i class="fas fa-external-link-alt"></i> View Full Calendar
                 </a>
             </div>
-            <!-- Desktop Calendar (Month View) -->
-            <div class="google-calendar-wrapper hidden-mobile">
-                <iframe src="https://calendar.google.com/calendar/embed?src=c_3eab6dfa926464d4fbd097be71f7474f10da71ed771c9b2f3d290f18f7362ba1%40group.calendar.google.com&ctz=America%2FChicago&wkst=1" style="border: 0" frameborder="0" scrolling="no"></iframe>
-            </div>
-
-            <!-- Mobile Calendar (Agenda View) -->
-            <div class="google-calendar-wrapper visible-mobile">
-                <iframe src="https://calendar.google.com/calendar/embed?src=c_3eab6dfa926464d4fbd097be71f7474f10da71ed771c9b2f3d290f18f7362ba1%40group.calendar.google.com&ctz=America%2FChicago&wkst=1&mode=AGENDA" style="border: 0" frameborder="0" scrolling="no"></iframe>
+            <div class="google-calendar-wrapper">
+                <iframe src="@CalendarAppUrl"
+                        title="CACI Community Calendar"
+                        style="border: 0"
+                        frameborder="0"
+                        loading="lazy"></iframe>
             </div>
         </div>
         
@@ -59,6 +58,9 @@
 </section>
 
 @code {
+    private const string CalendarAppUrl =
+        "https://script.google.com/macros/s/AKfycbw36u9BI_FNBDISDi9LB7lxCC4J62PId6_5cKMm4DjoYEsykJ2T1ls57JuZlk9IojcZoQ/exec?mode=public";
+
     private IReadOnlyDictionary<string, SiteMediaItem> _media =
         new Dictionary<string, SiteMediaItem>(StringComparer.OrdinalIgnoreCase);
 
