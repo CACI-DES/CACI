@@ -42,7 +42,7 @@
         </div>
 
         <div class="calendar-glance-image" style="margin-top: 50px; text-align: center;">
-            <h3 style="margin-bottom: 20px;">2026 At A Glance</h3>
+            <h3 style="margin-bottom: 20px;">@CalendarYear At A Glance</h3>
             
             <img src="@SiteMediaHelper.GetUrl(_media, SiteMediaKeys.EventsCalendarGlanceImage)" 
                  alt="@SiteMediaHelper.GetAlt(_media, SiteMediaKeys.EventsCalendarGlanceImage)" 
@@ -50,8 +50,8 @@
                  style="max-width: 100%; border-radius: 8px; box-shadow: 0 5px 15px rgba(0,0,0,0.1); margin: auto;" />
 
             <div style="margin-top: 20px;">
-                <a href="images/2026_Calendar_Glance.pdf" target="_blank" class="btn btn-outline" style="color: var(--caci-primary-blue); border-color: var(--caci-primary-blue);">
-                    <i class="fas fa-download"></i> Download 2026 Calendar (PDF)
+                <a href="/api/events/calendar-at-a-glance.pdf" class="btn btn-outline" style="color: var(--caci-primary-blue); border-color: var(--caci-primary-blue);">
+                    <i class="fas fa-download"></i> Download @CalendarYear Calendar (PDF)
                 </a>
             </div>
         </div>
@@ -61,6 +61,8 @@
 @code {
     private IReadOnlyDictionary<string, SiteMediaItem> _media =
         new Dictionary<string, SiteMediaItem>(StringComparer.OrdinalIgnoreCase);
+
+    private int CalendarYear => SiteMediaHelper.GetCalendarGlanceYear(_media);
 
     protected override async Task OnInitializedAsync()
     {
