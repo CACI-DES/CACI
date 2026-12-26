@@ -98,6 +98,12 @@ builder.Services.AddScoped<ICommunicationService, CommunicationService>();
 builder.Services.AddScoped<IVolunteerSurveyRepository, VolunteerSurveyRepository>();
 builder.Services.AddScoped<ISpiritualGiftsRepository, SpiritualGiftsRepository>();
 builder.Services.AddScoped<IEventsRepository, EventsRepository>();
+builder.Services.AddScoped<CalendarGlancePdfService>();
+builder.Services.AddHttpClient("CalendarMedia", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(15);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; CACI_Life/1.0)");
+});
 builder.Services.AddScoped<IGivingRepository, GivingRepository>();
 builder.Services.AddScoped<IGivingStripeService, GivingStripeService>();
 builder.Services.AddScoped<GivingReportService>();
@@ -390,6 +396,20 @@ app.MapPost("/Account/Logout", async (HttpContext context) =>
     await context.SignOutAsync(IdentityConstants.ApplicationScheme);
     return Results.Redirect("/");
 });
+
+// Dynamic Calendar At A Glance PDF (generated from active SiteMedia image)
+app.MapGet("/api/events/calendar-at-a-glance.pdf", async (
+    CalendarGlancePdfService pdfService,
+    CancellationToken cancellationToken) =>
+{
+    var result = await pdfService.GetCalendarGlancePdfAsync(cancellationToken);
+    if (result is null)
+    {
+        return Results.NotFound("Calendar At A Glance file is currently unavailable.");
+    }
+
+    return Results.File(result.Value.PdfBytes, "application/pdf", result.Value.FileName);
+}).AllowAnonymous();
 
 // Dynamic SEO Sitemap Endpoint (core caci.life routes + active congregations)
 app.MapGet("/sitemap.xml", async (IConfiguration configuration) =>

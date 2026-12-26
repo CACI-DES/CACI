@@ -2,7 +2,9 @@
 @page "/congregation/{Slug}/events"
 @layout CongregationLayout
 @using CACI_Life.Core.Domain.Congregations
+@using CACI_Life.Features.SiteMedia
 @inject ICongregationService CongregationService
+@inject ISiteMediaService SiteMedia
 @inject TenantContext TenantContext
 
 <CongregationSeoHead Title="@($"{_profile.CongregationName} & CACI Corporate Calendar")"
@@ -82,19 +84,22 @@
         </div>
     </div>
 
-    <!-- 2026 At-A-Glance Card -->
+    <!-- At-A-Glance Card -->
     <div class="card p-6 md:p-10 text-center">
-        <h2 class="text-3xl md:text-4xl font-bold text-caci-blue mb-2">2026 Calendar At A Glance</h2>
+        <h2 class="text-3xl md:text-4xl font-bold text-caci-blue mb-2">@CalendarYear Calendar At A Glance</h2>
         <p class="text-slate-600 max-w-2xl mx-auto mb-6">
             Official ecclesiastical schedule for the annual biblical festivals and convocations.
         </p>
         <div class="max-w-3xl mx-auto rounded-xl overflow-hidden border border-slate-200 shadow-md bg-white p-2">
-            <img src="/images/2026_Calendar_Glance.png" alt="CACI 2026 Calendar At A Glance" class="w-full h-auto rounded-lg mx-auto" loading="lazy" />
+            <img src="@SiteMediaHelper.GetUrl(_media, SiteMediaKeys.EventsCalendarGlanceImage)"
+                 alt="@SiteMediaHelper.GetAlt(_media, SiteMediaKeys.EventsCalendarGlanceImage)"
+                 onerror="@SiteMediaHelper.GetImageOnError(SiteMediaKeys.EventsCalendarGlanceImage)"
+                 class="w-full h-auto rounded-lg mx-auto" loading="lazy" />
         </div>
         <div class="mt-6 flex flex-wrap justify-center gap-4">
-            <a href="/pdfs/2026_Calendar_Glance.pdf" target="_blank" rel="noopener" class="btn-secondary">
+            <a href="/api/events/calendar-at-a-glance.pdf" class="btn-secondary">
                 <svg class="w-4 h-4 inline-block mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
-                Download 2026 Calendar (PDF)
+                Download @CalendarYear Calendar (PDF)
             </a>
             <a href="https://cacievents.com" target="_blank" rel="noopener" class="btn-primary btn-red">
                 Register for Traveling Feasts
@@ -106,6 +111,10 @@
 @code {
     [Parameter] public string Slug { get; set; } = string.Empty;
     private CongregationProfile _profile = new();
+    private IReadOnlyDictionary<string, SiteMediaItem> _media =
+        new Dictionary<string, SiteMediaItem>(StringComparer.OrdinalIgnoreCase);
+
+    private int CalendarYear => SiteMediaHelper.GetCalendarGlanceYear(_media);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -114,6 +123,7 @@
             TenantContext.SetSlug(Slug);
         }
         _profile = await CongregationService.GetCurrentAsync();
+        _media = await SiteMedia.GetAllAsync();
     }
 }
 

@@ -44,7 +44,7 @@ public static class SiteMediaHelper
             [SiteMediaKeys.MinistryEldersImage] = ("/images/images/CACI_Elders.jpg", "CACI Elders"),
             [SiteMediaKeys.MinistryBishopsImage] = ("/images/images/CACI_Bishops.jpg", "CACI Bishops"),
             [SiteMediaKeys.MinistryMinistersImage] = ("/images/images/CACI_Ministers.jpg", "CACI Ministers"),
-            [SiteMediaKeys.EventsCalendarGlanceImage] = ("/images/2026_Calendar_Glance.png", "CACI 2026 Calendar At A Glance"),
+            [SiteMediaKeys.EventsCalendarGlanceImage] = ("/images/2026_Calendar_Glance.png", "CACI 2027 Calendar At A Glance"),
             [SiteMediaKeys.StudyBibleStudyImage] = ("/images/images/OnlineBibleStudy.jpg", "Bible Study"),
             [SiteMediaKeys.DocumentsFestivalLetterThumb] = ("/images/FestivalLetter_Thumb.png", "Festival Letter"),
             [SiteMediaKeys.DocumentsSabbathLetterThumb] = ("/images/SabbathLetter.avif", "Sabbath Letter"),
@@ -64,10 +64,29 @@ public static class SiteMediaHelper
     {
         if (map.TryGetValue(slotKey, out var item) && !string.IsNullOrWhiteSpace(item.MediaUrl))
         {
-            return item.MediaUrl.Trim();
+            var url = item.MediaUrl.Trim();
+            if (url.StartsWith("http://admin.cacievents.com/", StringComparison.OrdinalIgnoreCase) ||
+                url.StartsWith("http://caci.life/", StringComparison.OrdinalIgnoreCase) ||
+                url.StartsWith("http://admin.caci.life/", StringComparison.OrdinalIgnoreCase))
+            {
+                return string.Concat("https://", url.AsSpan("http://".Length));
+            }
+            return url;
         }
 
         return Defaults.TryGetValue(slotKey, out var def) ? def.Url : string.Empty;
+    }
+
+    public static int GetCalendarGlanceYear(IReadOnlyDictionary<string, SiteMediaItem> map)
+    {
+        var alt = GetAlt(map, SiteMediaKeys.EventsCalendarGlanceImage);
+        var match = System.Text.RegularExpressions.Regex.Match(alt, @"\b(20\d{2})\b");
+        if (match.Success && int.TryParse(match.Groups[1].Value, out var year))
+        {
+            return year;
+        }
+
+        return 2027;
     }
 
     public static string GetAlt(IReadOnlyDictionary<string, SiteMediaItem> map, string slotKey)
