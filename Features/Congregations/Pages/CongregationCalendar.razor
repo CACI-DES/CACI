@@ -58,10 +58,10 @@
                 </p>
             </div>
             <div class="shrink-0 flex flex-wrap gap-2">
-                <a href="https://calendar.google.com/calendar/embed?src=c_3eab6dfa926464d4fbd097be71f7474f10da71ed771c9b2f3d290f18f7362ba1%40group.calendar.google.com&ctz=America%2FChicago&wkst=1"
+                <a href="@CalendarAppUrl"
                    target="_blank" rel="noopener"
                    class="btn-secondary text-sm">
-                    Open in Google Calendar &nearr;
+                    Open Full Calendar &nearr;
                 </a>
                 <a href="https://cacievents.com"
                    target="_blank" rel="noopener"
@@ -71,16 +71,14 @@
             </div>
         </div>
 
-        <!-- Google Calendar Responsive Embed -->
+        <!-- CACI Calendar Web App Embed -->
         <div class="rounded-xl overflow-hidden border border-slate-200 bg-white shadow-inner">
-            <div class="hidden md:block">
-                <iframe src="https://calendar.google.com/calendar/embed?src=c_3eab6dfa926464d4fbd097be71f7474f10da71ed771c9b2f3d290f18f7362ba1%40group.calendar.google.com&ctz=America%2FChicago&wkst=1"
-                        style="border: 0" width="100%" height="650" frameborder="0" scrolling="no" title="CACI Corporate Calendar"></iframe>
-            </div>
-            <div class="block md:hidden">
-                <iframe src="https://calendar.google.com/calendar/embed?src=c_3eab6dfa926464d4fbd097be71f7474f10da71ed771c9b2f3d290f18f7362ba1%40group.calendar.google.com&ctz=America%2FChicago&wkst=1&mode=AGENDA"
-                        style="border: 0" width="100%" height="500" frameborder="0" scrolling="no" title="CACI Corporate Calendar Agenda"></iframe>
-            </div>
+            <iframe src="@CalendarAppUrl"
+                    class="w-full h-[680px] md:h-[780px]"
+                    style="border: 0"
+                    frameborder="0"
+                    loading="lazy"
+                    title="CACI Corporate Calendar"></iframe>
         </div>
     </div>
 
@@ -109,6 +107,9 @@
 </section>
 
 @code {
+    private const string CalendarAppUrl =
+        "https://script.google.com/macros/s/AKfycbw36u9BI_FNBDISDi9LB7lxCC4J62PId6_5cKMm4DjoYEsykJ2T1ls57JuZlk9IojcZoQ/exec?mode=public";
+
     [Parameter] public string Slug { get; set; } = string.Empty;
     private CongregationProfile _profile = new();
     private IReadOnlyDictionary<string, SiteMediaItem> _media =
