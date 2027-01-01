@@ -2,9 +2,12 @@
 @layout CongregationLayout
 @using CACI_Life.Core.Domain.Congregations
 @using CACI_Life.Features.Congregations.Queries
+@using CACI_Life.Features.Events
+@using CACI_Life.Features.Events.Models
 @inject ICongregationService CongregationService
 @inject TenantContext TenantContext
 @inject GetHomeDataQuery Query
+@inject IEventsRepository EventsRepository
 
 <CongregationSeoHead Title="@($"{_profile.CongregationName} | Apostolic Sabbath Assembly — {_profile.RegionDescription}")"
          Description="@($"{_profile.CongregationName} is a whole Bible, Spirit-filled Apostolic Sabbath-keeping congregation {_profile.RegionDescription}. Upholding Acts 2:38, Torah written on hearts, biblical feasts, and the coming Kingdom of God.")"
@@ -306,6 +309,16 @@
                             }
                         </div>
                     }
+                    else if (_activeConference is not null)
+                    {
+                        <div class="bg-purple-50 rounded-xl p-3 border border-purple-200 mb-6 text-xs text-purple-900">
+                            <strong>Upcoming CACI Event:</strong> @_activeConference.Title (@($"{_activeConference.StartDate:MMM d} – {_activeConference.EndDate:MMM d, yyyy}"))
+                            @if (!string.IsNullOrWhiteSpace(_activeConference.Location))
+                            {
+                                <p class="mt-1 font-semibold text-purple-800">@_activeConference.Location</p>
+                            }
+                        </div>
+                    }
                 </div>
                 <a href="@($"/congregation/{_profile.UrlSlug}/calendar")" class="btn-primary !bg-caci-purple text-xs py-3 px-4 justify-center">
                     View Feasts &amp; Calendar
@@ -342,6 +355,7 @@
 
     private CongregationProfile _profile = new();
     private HomeData _data = HomeData.Empty;
+    private ConferenceModel? _activeConference;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -349,8 +363,14 @@
         {
             TenantContext.SetSlug(Slug);
         }
-        _profile = await CongregationService.GetCurrentAsync();
-        _data = await Query.ExecuteAsync();
+        var profileTask = CongregationService.GetCurrentAsync();
+        var dataTask = Query.ExecuteAsync();
+        var conferenceTask = EventsRepository.GetActiveConferenceAsync();
+        await Task.WhenAll(profileTask, dataTask, conferenceTask);
+
+        _profile = profileTask.Result;
+        _data = dataTask.Result;
+        _activeConference = conferenceTask.Result;
     }
 
     private static string FeastDates(HomeFeastDto f) =>

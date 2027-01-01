@@ -1,7 +1,9 @@
 @page "/events"
 @using CACI_Life.Features.SiteMedia
+@using CACI_Life.Features.Events
 @inject Microsoft.Extensions.Configuration.IConfiguration Configuration
 @inject ISiteMediaService SiteMedia
+@inject CalendarSettingsService CalendarSettings
 
 <SeoHead Title="CACI Events and Calendar"
          Description="Stay up to date with our gatherings, feasts, and online meetings. View the CACI Calendar."
@@ -58,8 +60,8 @@
 </section>
 
 @code {
-    private const string CalendarAppUrl =
-        "https://script.google.com/macros/s/AKfycbw36u9BI_FNBDISDi9LB7lxCC4J62PId6_5cKMm4DjoYEsykJ2T1ls57JuZlk9IojcZoQ/exec?mode=public";
+    private string CalendarAppUrl { get; set; } =
+        CalendarSettingsService.BuildPublicUrl(CalendarSettingsService.DefaultCalendarScriptUrl);
 
     private IReadOnlyDictionary<string, SiteMediaItem> _media =
         new Dictionary<string, SiteMediaItem>(StringComparer.OrdinalIgnoreCase);
@@ -68,6 +70,11 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _media = await SiteMedia.GetAllAsync();
+        var mediaTask = SiteMedia.GetAllAsync();
+        var calendarUrlTask = CalendarSettings.GetPublicCalendarUrlAsync();
+        await Task.WhenAll(mediaTask, calendarUrlTask);
+
+        _media = mediaTask.Result;
+        CalendarAppUrl = calendarUrlTask.Result;
     }
 }

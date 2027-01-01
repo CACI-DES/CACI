@@ -2,9 +2,12 @@
 @layout CongregationLayout
 @using CACI_Life.Core.Domain.Congregations
 @using CACI_Life.Features.Congregations.Queries
+@using CACI_Life.Features.Events
+@using CACI_Life.Features.Events.Models
 @inject ICongregationService CongregationService
 @inject TenantContext TenantContext
 @inject GetFeastsQuery Query
+@inject IEventsRepository EventsRepository
 
 <CongregationSeoHead Title="@($"Biblical Feasts Calendar (Moedim) | {_profile.CongregationName}")"
          Description="The appointed times of the LORD from Leviticus 23: Passover, Unleavened Bread, Firstfruits, Pentecost, Trumpets, Day of Atonement and Tabernacles, with dates, Hebrew names, scripture, and assembly notices."
@@ -25,9 +28,23 @@
                     <span class="badge" style="background: rgba(255,255,255,0.2); color: #fff;">CACI Corporate Fellowship</span>
                     <span class="text-xs text-caci-tone3 font-semibold">National Traveling Convocations</span>
                 </div>
-                <h2 class="text-2xl md:text-3xl font-bold text-white">Corporate Traveling Feasts &amp; Event Registration</h2>
+                <h2 class="text-2xl md:text-3xl font-bold text-white">
+                    @(_activeConference is not null ? _activeConference.Title : "Corporate Traveling Feasts & Event Registration")
+                </h2>
+                @if (_activeConference is not null)
+                {
+                    <p class="mt-1 text-sm font-semibold text-amber-300">
+                        @($"{_activeConference.StartDate:MMMM d} – {_activeConference.EndDate:MMMM d, yyyy}")
+                        @if (!string.IsNullOrWhiteSpace(_activeConference.Location))
+                        {
+                            <span> &bull; @_activeConference.Location</span>
+                        }
+                    </p>
+                }
                 <p class="mt-2 text-slate-100 text-sm md:text-base leading-relaxed">
-                    Covenant Apostolic Congregations International convenes national traveling convocations for the annual appointed times. Register for upcoming corporate feasts, view host accommodations, and review the corporate schedule.
+                    @(!string.IsNullOrWhiteSpace(_activeConference?.Description)
+                        ? _activeConference.Description
+                        : "Covenant Apostolic Congregations International convenes national traveling convocations for the annual appointed times. Register for upcoming corporate feasts, view host accommodations, and review the corporate schedule.")
                 </p>
             </div>
             <div class="flex flex-col sm:flex-row md:flex-col gap-3 w-full md:w-auto shrink-0">
@@ -114,6 +131,7 @@
     private CongregationProfile _profile = new();
     private IReadOnlyList<FeastDto> _feasts = [];
     private FeastDto? _next;
+    private ConferenceModel? _activeConference;
     private readonly DateTime _now = DateTime.UtcNow;
 
     protected override async Task OnParametersSetAsync()
@@ -122,8 +140,14 @@
         {
             TenantContext.SetSlug(Slug);
         }
-        _profile = await CongregationService.GetCurrentAsync();
-        _feasts = await Query.ExecuteAsync();
+        var profileTask = CongregationService.GetCurrentAsync();
+        var feastsTask = Query.ExecuteAsync();
+        var conferenceTask = EventsRepository.GetActiveConferenceAsync();
+        await Task.WhenAll(profileTask, feastsTask, conferenceTask);
+
+        _profile = profileTask.Result;
+        _feasts = feastsTask.Result;
+        _activeConference = conferenceTask.Result;
         _next = _feasts.FirstOrDefault(f => f.EndUtc >= _now && !f.IsCurrent(_now));
     }
 

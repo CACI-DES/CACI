@@ -98,6 +98,7 @@ builder.Services.AddScoped<ICommunicationService, CommunicationService>();
 builder.Services.AddScoped<IVolunteerSurveyRepository, VolunteerSurveyRepository>();
 builder.Services.AddScoped<ISpiritualGiftsRepository, SpiritualGiftsRepository>();
 builder.Services.AddScoped<IEventsRepository, EventsRepository>();
+builder.Services.AddScoped<CalendarSettingsService>();
 builder.Services.AddScoped<CalendarGlancePdfService>();
 builder.Services.AddHttpClient("CalendarMedia", client =>
 {

@@ -3,8 +3,12 @@
 @layout CongregationLayout
 @using CACI_Life.Core.Domain.Congregations
 @using CACI_Life.Features.SiteMedia
+@using CACI_Life.Features.Events
+@using CACI_Life.Features.Events.Models
 @inject ICongregationService CongregationService
 @inject ISiteMediaService SiteMedia
+@inject CalendarSettingsService CalendarSettings
+@inject IEventsRepository EventsRepository
 @inject TenantContext TenantContext
 
 <CongregationSeoHead Title="@($"{_profile.CongregationName} & CACI Corporate Calendar")"
@@ -33,9 +37,23 @@
         <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
             <div class="max-w-2xl">
                 <span class="badge mb-2" style="background: rgba(255,255,255,0.2); color: #fff;">National Convocations</span>
-                <h2 class="text-2xl md:text-3xl font-bold text-white">Corporate Traveling Feasts & Registration</h2>
+                <h2 class="text-2xl md:text-3xl font-bold text-white">
+                    @(_activeConference is not null ? _activeConference.Title : "Corporate Traveling Feasts & Registration")
+                </h2>
+                @if (_activeConference is not null)
+                {
+                    <p class="mt-1 text-sm font-semibold text-amber-300">
+                        @($"{_activeConference.StartDate:MMMM d} – {_activeConference.EndDate:MMMM d, yyyy}")
+                        @if (!string.IsNullOrWhiteSpace(_activeConference.Location))
+                        {
+                            <span> &bull; @_activeConference.Location</span>
+                        }
+                    </p>
+                }
                 <p class="mt-2 text-slate-100 text-sm md:text-base leading-relaxed">
-                    Covenant Apostolic Congregations International coordinates corporate traveling convocations for the annual appointed times. Register for upcoming corporate feasts, view host accommodations, and review assembly itineraries.
+                    @(!string.IsNullOrWhiteSpace(_activeConference?.Description)
+                        ? _activeConference.Description
+                        : "Covenant Apostolic Congregations International coordinates corporate traveling convocations for the annual appointed times. Register for upcoming corporate feasts, view host accommodations, and review assembly itineraries.")
                 </p>
             </div>
             <div class="shrink-0">
@@ -107,11 +125,12 @@
 </section>
 
 @code {
-    private const string CalendarAppUrl =
-        "https://script.google.com/macros/s/AKfycbw36u9BI_FNBDISDi9LB7lxCC4J62PId6_5cKMm4DjoYEsykJ2T1ls57JuZlk9IojcZoQ/exec?mode=public";
+    private string CalendarAppUrl { get; set; } =
+        CalendarSettingsService.BuildPublicUrl(CalendarSettingsService.DefaultCalendarScriptUrl);
 
     [Parameter] public string Slug { get; set; } = string.Empty;
     private CongregationProfile _profile = new();
+    private ConferenceModel? _activeConference;
     private IReadOnlyDictionary<string, SiteMediaItem> _media =
         new Dictionary<string, SiteMediaItem>(StringComparer.OrdinalIgnoreCase);
 
@@ -123,8 +142,16 @@
         {
             TenantContext.SetSlug(Slug);
         }
-        _profile = await CongregationService.GetCurrentAsync();
-        _media = await SiteMedia.GetAllAsync();
+        var profileTask = CongregationService.GetCurrentAsync();
+        var mediaTask = SiteMedia.GetAllAsync();
+        var calendarUrlTask = CalendarSettings.GetPublicCalendarUrlAsync();
+        var conferenceTask = EventsRepository.GetActiveConferenceAsync();
+        await Task.WhenAll(profileTask, mediaTask, calendarUrlTask, conferenceTask);
+
+        _profile = profileTask.Result;
+        _media = mediaTask.Result;
+        CalendarAppUrl = calendarUrlTask.Result;
+        _activeConference = conferenceTask.Result;
     }
 }
 
